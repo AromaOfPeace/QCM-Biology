@@ -354,6 +354,16 @@
         .pdf-btn:hover {
             background: #b91c1c;
         }
+
+        .pdf-btn-comparative {
+            background: #059669;
+            color: white;
+            margin: 10px 0;
+        }
+
+        .pdf-btn-comparative:hover {
+            background: #047857;
+        }
     </style>
 </head>
 <body>
@@ -831,6 +841,148 @@
             doc.save('tableaux-comparatifs-parasitologie.pdf');
         }
 
+        function generateCorrectionPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            // Set font to avoid encoding issues
+            doc.setFont('helvetica');
+            
+            // Header
+            doc.setFontSize(20);
+            doc.setTextColor(255, 0, 0);
+            doc.text('CORRECTION DE VOTRE TEST DE PARASITOLOGIE', 105, 15, { align: 'center' });
+            
+            // Date and score
+            doc.setFontSize(12);
+            doc.setTextColor(0, 0, 0);
+            doc.text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 20, 25);
+            doc.text(`Score: ${state.score}/20`, 180, 25, { align: 'right' });
+            
+            // Calculate statistics
+            const answeredCount = Object.keys(state.selectedAnswers).length;
+            const correctCount = Object.keys(state.selectedAnswers).filter(
+                key => state.selectedAnswers[key] === questions[key].correctAnswer
+            ).length;
+            const wrongCount = answeredCount - correctCount;
+            
+            // Statistics table
+            const statsData = [
+                ['Questions répondues', answeredCount, questions.length],
+                ['Réponses correctes', correctCount],
+                ['Réponses incorrectes', wrongCount],
+                ['Pourcentage de réussite', `${((correctCount / questions.length) * 100).toFixed(1)}%`]
+            ];
+            
+            doc.autoTable({
+                startY: 35,
+                head: [['Statistique', 'Valeur', 'Total']],
+                body: statsData,
+                theme: 'grid',
+                styles: {
+                    fontSize: 10,
+                    cellPadding: 3,
+                    lineColor: [0, 0, 0],
+                    lineWidth: 0.1,
+                    textColor: [0, 0, 0]
+                },
+                headStyles: {
+                    fillColor: [255, 0, 0],
+                    textColor: 255,
+                    fontStyle: 'bold'
+                },
+                columnStyles: {
+                    0: { cellWidth: 70 },
+                    1: { cellWidth: 40 },
+                    2: { cellWidth: 40 }
+                }
+            });
+            
+            // Questions and answers
+            let yPosition = doc.lastAutoTable.finalY + 15;
+            
+            // Group questions by category
+            const categories = {
+                'TOXOPLASMOSE': questions.filter(q => q.id <= 8),
+                'KYSTE HYDATIQUE': questions.filter(q => q.id >= 9 && q.id <= 16),
+                'AMIBIASE': questions.filter(q => q.id >= 17 && q.id <= 24),
+                'PALUDISME': questions.filter(q => q.id >= 25 && q.id <= 32),
+                'LEISHMANIOSE': questions.filter(q => q.id >= 33 && q.id <= 60),
+                'QUESTIONS COMPLÉMENTAIRES': questions.filter(q => q.id >= 61)
+            };
+            
+            // Iterate through categories
+            for (const [categoryName, categoryQuestions] of Object.entries(categories)) {
+                // Check if we need a new page
+                if (yPosition > 250) {
+                    doc.addPage();
+                    yPosition = 20;
+                }
+                
+                // Category header
+                doc.setFontSize(14);
+                doc.setTextColor(255, 0, 0);
+                doc.text(categoryName, 20, yPosition);
+                yPosition += 10;
+                
+                // Questions in this category
+                for (let i = 0; i < categoryQuestions.length; i++) {
+                    const q = categoryQuestions[i];
+                    
+                    // Check if we need a new page
+                    if (yPosition > 270) {
+                        doc.addPage();
+                        yPosition = 20;
+                    }
+                    
+                    // Question number and text
+                    doc.setFontSize(10);
+                    doc.setTextColor(0, 0, 0);
+                    const questionText = `${q.id}. ${q.question}`;
+                    const splitQuestion = doc.splitTextToSize(questionText, 170);
+                    doc.text(splitQuestion, 20, yPosition);
+                    yPosition += splitQuestion.length * 5 + 5;
+                    
+                    // Options
+                    q.options.forEach((option, index) => {
+                        const isUserAnswer = state.selectedAnswers[q.id - 1] === index;
+                        const isCorrectAnswer = q.correctAnswer === index;
+                        
+                        let prefix = '○ ';
+                        let textColor = [0, 0, 0];
+                        
+                        if (isUserAnswer && isCorrectAnswer) {
+                            prefix = '✓ ';
+                            textColor = [0, 128, 0]; // Green
+                        } else if (isUserAnswer && !isCorrectAnswer) {
+                            prefix = '✗ ';
+                            textColor = [255, 0, 0]; // Red
+                        } else if (isCorrectAnswer) {
+                            prefix = '✓ ';
+                            textColor = [0, 128, 0]; // Green
+                        }
+                        
+                        doc.setTextColor(...textColor);
+                        const optionText = `${prefix} ${option}`;
+                        const splitOption = doc.splitTextToSize(optionText, 170);
+                        doc.text(splitOption, 25, yPosition);
+                        yPosition += splitOption.length * 5;
+                    });
+                    
+                    // Add some space between questions
+                    yPosition += 10;
+                }
+            }
+            
+            // Footer
+            doc.setFontSize(8);
+            doc.setTextColor(150, 150, 150);
+            doc.text('Correction générée automatiquement - Parasitologie UPSAT', 105, 285, { align: 'center' });
+            
+            // Save the PDF
+            doc.save(`correction-parasitologie-${new Date().toLocaleDateString('fr-FR')}.pdf`);
+        }
+
         function renderStartScreen() {
             return `
                 <div class="start-screen">
@@ -874,7 +1026,7 @@
                         <button class="btn btn-primary" onclick="startExam()">Commencer l'examen</button>
                         
                         <!-- Bouton PDF unique -->
-                        <button class="btn pdf-btn" onclick="generateComprehensivePDF()">
+                        <button class="btn pdf-btn-comparative" onclick="generateComprehensivePDF()">
                             📥 Télécharger les Tableaux Comparatifs
                         </button>
                     </div>
@@ -961,9 +1113,13 @@
                         </div>
                         <h2>Examen terminé!</h2>
                         
-                        <!-- Bouton PDF unique -->
-                        <button class="btn pdf-btn" onclick="generateComprehensivePDF()">
-                            📥 Télécharger les Tableaux Comparatifs
+                        <!-- Boutons PDF -->
+                        <button class="btn pdf-btn" onclick="generateCorrectionPDF()">
+                            📥 Télécharger la Correction Détaillée
+                        </button>
+                        
+                        <button class="btn pdf-btn-comparative" onclick="generateComprehensivePDF()">
+                            📊 Télécharger les Tableaux Comparatifs
                         </button>
                         
                         <div class="results-stats">
